@@ -136,51 +136,95 @@ def convert_time(nmea_utc):
     # Resolve the ambiguity of day
     day_offset = int((utc_time.hour - hours)/12.0)
     utc_time += datetime.timedelta(day_offset)
-    utc_time.replace(hour=hours, minute=minutes, second=seconds)
+    utc_time = utc_time.replace(hour=hours, minute=minutes, second=seconds)
 
     unix_secs = calendar.timegm(utc_time.timetuple())
     return (unix_secs, nanosecs)
 
 
+def convert_date_time(years, months, days, time_str):
+    """Convert a UTC date and a NMEA UTC time string to UNIX epoch time.
+
+    Args:
+        years, months, days (int): UTC date.
+        time_str (str): NMEA UTC time string, formatted as HHMMSS[.SS] (any number of decimals).
+
+    Returns:
+        tuple(int, int): 2-tuple of (unix seconds, nanoseconds) if date and time form a valid UTC
+            date-time.
+        tuple(float, float): 2-tuple of (NaN, NaN) if a field is missing or not a number, or the
+            date-time does not exist (e.g. 31 November, hour 24, leap second 60).
+    """
+    try:
+        hours = int(time_str[0:2])
+        minutes = int(time_str[2:4])
+        seconds = int(time_str[4:6])
+        fraction = time_str[7:]
+        nanosecs = int(fraction[:9].ljust(9, '0')) if fraction else 0
+        utc_time = datetime.datetime(years, months, days, hours, minutes, seconds)
+    except ValueError:
+        return (float('NaN'), float('NaN'))
+
+    return (calendar.timegm(utc_time.timetuple()), nanosecs)
+
+
 def convert_time_rmc(date_str, time_str):
     """Convert a NMEA RMC date string and time string to UNIX epoch time.
 
+    The two-digit year is taken from the sentence; only the century comes from the host clock
+    (the year closest to the host's year), so a host clock that is a few years off does not
+    change the result.
+
     Args:
         date_str (str): NMEA UTC date string to convert, formatted as DDMMYY.
-        nmea_utc (str): NMEA UTC time string to convert. The expected format is HHMMSS.SS where
+        time_str (str): NMEA UTC time string to convert. The expected format is HHMMSS[.SS] where
             HH is the number of hours [0,24), MM is the number of minutes [0,60),
-            and SS.SS is the number of seconds [0,60) of the time in UTC.
+            and SS[.SS] is the number of seconds [0,60) of the time in UTC.
 
     Returns:
         tuple(int, int): 2-tuple of (unix seconds, nanoseconds) if the sentence contains valid time.
         tuple(float, float): 2-tuple of (NaN, NaN) if the sentence does not contain valid time.
     """
-    # If one of the time fields is empty, return NaN seconds
-    if not date_str[0:6] or not time_str[0:2] or not time_str[2:4] or not time_str[4:6]:
+    if len(date_str) != 6 or not date_str.isdigit():
         return (float('NaN'), float('NaN'))
-
-    pc_year = datetime.date.today().year
 
     # Resolve the ambiguity of century
     """
-    example 1: utc_year = 99, pc_year = 2100
-    years = 2100 + int((2100 % 100 - 99) / 50.0) = 2099
-    example 2: utc_year = 00, pc_year = 2099
-    years = 2099 + int((2099 % 100 - 00) / 50.0) = 2100
+    example 1: utc_year = 99, pc_year = 2100: 2199 is more than 50 years ahead -> 2099
+    example 2: utc_year = 00, pc_year = 2099: 2000 is more than 50 years behind -> 2100
+    example 3: utc_year = 26, pc_year = 2024 (host clock wrong) -> 2026
     """
+    pc_year = datetime.date.today().year
     utc_year = int(date_str[4:6])
-    years = pc_year + int((pc_year % 100 - utc_year) / 50.0)
+    years = pc_year - pc_year % 100 + utc_year
+    if years > pc_year + 50:
+        years -= 100
+    elif years < pc_year - 50:
+        years += 100
 
     months = int(date_str[2:4])
     days = int(date_str[0:2])
 
-    hours = int(time_str[0:2])
-    minutes = int(time_str[2:4])
-    seconds = int(time_str[4:6])
-    nanosecs = int(time_str[7:]) * pow(10, 9 - len(time_str[7:]))
+    return convert_date_time(years, months, days, time_str)
 
-    unix_secs = calendar.timegm((years, months, days, hours, minutes, seconds))
-    return (unix_secs, nanosecs)
+
+def convert_time_zda(time_str, day_str, month_str, year_str):
+    """Convert the NMEA ZDA UTC time, day, month and year strings to UNIX epoch time.
+
+    ZDA carries the four-digit year, so nothing is taken from the host clock.
+
+    Args:
+        time_str (str): NMEA UTC time string, formatted as HHMMSS[.SS].
+        day_str, month_str, year_str (str): UTC day [01,31], month [01,12] and year (e.g. 2026).
+
+    Returns:
+        tuple(int, int): 2-tuple of (unix seconds, nanoseconds) if the sentence contains valid time.
+        tuple(float, float): 2-tuple of (NaN, NaN) if the sentence does not contain valid time.
+    """
+    try:
+        return convert_date_time(int(year_str), int(month_str), int(day_str), time_str)
+    except ValueError:
+        return (float('NaN'), float('NaN'))
 
 
 def convert_status_flag(status_flag):
@@ -234,10 +278,14 @@ parse_maps = {
         ("longitude", convert_longitude, 4),
         ("longitude_direction", str, 5),
         ("altitude", safe_float, 9),
+        ("altitude_units", str, 10),
         ("mean_sea_level", safe_float, 11),
+        ("mean_sea_level_units", str, 12),
         ("hdop", safe_float, 8),
         ("num_satellites", safe_int, 7),
         ("utc_time", convert_time, 1),
+        ("diff_age", safe_float, 13),
+        ("station_id", str, 14),
     ],
     "RMC": [
         ("fix_valid", convert_status_flag, 2),
@@ -265,6 +313,8 @@ parse_maps = {
         ("true_course", safe_float, 1),
         ("speed", convert_knots_to_mps, 5)
     ],
+    # Date and time are combined into utc_time by parse_nmea_sentence, as for RMC
+    "ZDA": [],
     "GSV": [
         ("num_satellites", safe_int, 3),
         ("elevation", safe_int, 5), #deg
@@ -308,10 +358,18 @@ def parse_nmea_sentence(nmea_sentence):
     parse_map = parse_maps[sentence_type]
 
     parsed_sentence = {}
-    for entry in parse_map:
-        parsed_sentence[entry[0]] = entry[1](fields[entry[2]])
+    try:
+        for entry in parse_map:
+            parsed_sentence[entry[0]] = entry[1](fields[entry[2]])
 
-    if sentence_type == "RMC":
-        parsed_sentence["utc_time"] = convert_time_rmc(fields[9], fields[1])
+        if sentence_type == "RMC":
+            parsed_sentence["utc_time"] = convert_time_rmc(fields[9], fields[1])
+        elif sentence_type == "ZDA":
+            parsed_sentence["utc_time"] = convert_time_zda(fields[1], fields[2], fields[3], fields[4])
+    except IndexError:
+        # e.g. GSV with no satellites in view: $GPGSV,1,1,00*79
+        logger.debug("Sentence has fewer fields than a %s sentence, ignoring. Sentence was: %s"
+                     % (sentence_type, repr(nmea_sentence)))
+        return False
 
     return {sentence_type: parsed_sentence}

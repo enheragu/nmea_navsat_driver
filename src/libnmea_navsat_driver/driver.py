@@ -32,16 +32,33 @@
 
 """Provides a driver for NMEA GNSS devices."""
 
+import calendar
 import math
 
 import rospy
 
 from sensor_msgs.msg import NavSatFix, NavSatStatus, TimeReference
 from geometry_msgs.msg import TwistStamped, QuaternionStamped
+from nmea_msgs.msg import Gpgga
 from tf.transformations import quaternion_from_euler
 
 from libnmea_navsat_driver.checksum_utils import check_nmea_checksum
 import libnmea_navsat_driver.parser
+
+# GNSS UTC times outside [MIN, MAX) are not published on time_reference: receivers send dates
+# before 2020 before they know the time or after a GPS week number rollover, and from 2100 on
+# the RMC century is ambiguous and rospy.Time (uint32 seconds) overflows in 2106.
+MIN_GNSS_UTC = calendar.timegm((2020, 1, 1, 0, 0, 0))
+MAX_GNSS_UTC = calendar.timegm((2100, 1, 1, 0, 0, 0))
+# RMC time is published only if no valid ZDA was received for this long (host time, s):
+# ZDA is preferred, RMC is the fallback. 2.5 s tolerates one missing ZDA at 1 Hz.
+ZDA_TIMEOUT_S = 2.5
+
+
+def to_uint(value):
+    """Return value rounded to an unsigned integer, or 0 if it is NaN, infinite or negative."""
+    return int(round(value)) if math.isfinite(value) and value >= 0 else 0
+
 
 class RosNMEADriver(object):
     """ROS driver for NMEA GNSS devices."""
@@ -53,7 +70,12 @@ class RosNMEADriver(object):
             - NavSatFix publisher on the 'fix' channel.
             - TwistStamped publisher on the 'vel' channel.
             - QuaternionStamped publisher on the 'heading' channel.
-            - TimeReference publisher on the 'time_reference' channel.
+            - nmea_msgs/Gpgga publisher on the 'fix_quality' channel (GGA mode, i.e. ~useRMC false):
+              every GGA as received, for the fix quality, satellites used, HDOP and age of
+              differential corrections that NavSatFix lacks; see publish_fix_quality.
+            - TimeReference publisher on the 'time_reference' channel (unless ~use_GNSS_time):
+              the receiver's UTC time from ZDA or RMC (whether or not ~useRMC), stamped with the
+              time the sentence was received; see publish_time_reference.
 
         :ROS Parameters:
             - ~time_ref_source (str)
@@ -77,6 +99,7 @@ class RosNMEADriver(object):
         self.vel_pub = rospy.Publisher('vel', TwistStamped, queue_size=1)
         self.heading_pub = rospy.Publisher(
             'heading', QuaternionStamped, queue_size=1)
+        self.fix_quality_pub = rospy.Publisher('fix_quality', Gpgga, queue_size=1)
         self.use_GNSS_time = rospy.get_param('~use_GNSS_time', False)
         if not self.use_GNSS_time:
             self.time_ref_pub = rospy.Publisher(
@@ -84,7 +107,9 @@ class RosNMEADriver(object):
 
         self.time_ref_source = rospy.get_param('~time_ref_source', None)
         self.use_RMC = rospy.get_param('~useRMC', False)
+        # Fix reported by the last GGA (quality > 0) or RMC (status A); gates VTG and the GNSS time
         self.valid_fix = False
+        self.last_zda_stamp = None
 
         # epe = estimated position error
         self.default_epe_quality0 = rospy.get_param('~epe_quality0', 1000000)
@@ -183,14 +208,6 @@ class RosNMEADriver(object):
         current_fix = NavSatFix()
         current_fix.header.stamp = current_time
         current_fix.header.frame_id = frame_id
-        if not self.use_GNSS_time:
-            current_time_ref = TimeReference()
-            current_time_ref.header.stamp = current_time
-            current_time_ref.header.frame_id = frame_id
-            if self.time_ref_source:
-                current_time_ref.source = self.time_ref_source
-            else:
-                current_time_ref.source = frame_id
 
         if not self.use_RMC and 'GGA' in parsed_sentence:
             current_fix.position_covariance_type = \
@@ -254,12 +271,7 @@ class RosNMEADriver(object):
                 2 * hdop * self.alt_std_dev) ** 2  # FIXME
 
             self.fix_pub.publish(current_fix)
-
-            if not (math.isnan(data['utc_time'][0]) or self.use_GNSS_time):
-                current_time_ref.time_ref = rospy.Time(
-                    data['utc_time'][0], data['utc_time'][1])
-                self.last_valid_fix_time = current_time_ref
-                self.time_ref_pub.publish(current_time_ref)
+            self.publish_fix_quality(data, nmea_string.strip()[1:6], current_fix.header)
 
         elif not self.use_RMC and 'VTG' in parsed_sentence:
             data = parsed_sentence['VTG']
@@ -276,6 +288,7 @@ class RosNMEADriver(object):
 
         elif 'RMC' in parsed_sentence:
             data = parsed_sentence['RMC']
+            self.valid_fix = data['fix_valid']
 
             if self.use_GNSS_time:
                 if math.isnan(data['utc_time'][0]):
@@ -308,10 +321,7 @@ class RosNMEADriver(object):
 
                 self.fix_pub.publish(current_fix)
 
-                if not (math.isnan(data['utc_time'][0]) or self.use_GNSS_time):
-                    current_time_ref.time_ref = rospy.Time(
-                        data['utc_time'][0], data['utc_time'][1])
-                    self.time_ref_pub.publish(current_time_ref)
+            self.publish_time_reference(data['utc_time'], 'RMC', current_time, frame_id)
 
             # Publish velocity from RMC regardless, since GGA doesn't provide
             # it.
@@ -346,6 +356,9 @@ class RosNMEADriver(object):
                     #print("Heading from true course is " + str(self.prev_course) + " rad; and " + str(math.degrees(self.prev_course)) +  " deg.")
                     #print("Speed is " + str(data['speed']))
 
+        elif 'ZDA' in parsed_sentence:
+            data = parsed_sentence['ZDA']
+            self.publish_time_reference(data['utc_time'], 'ZDA', current_time, frame_id)
         elif 'GST' in parsed_sentence:
             data = parsed_sentence['GST']
 
@@ -366,21 +379,84 @@ class RosNMEADriver(object):
                 current_heading.quaternion.z = q[2]
                 current_heading.quaternion.w = q[3]
                 self.heading_pub.publish(current_heading)
-        elif 'GSV' in parsed_sentence:
-            data = parsed_sentence['GSV']
-            if data['azimuth']:
-                current_heading = QuaternionStamped()
-                current_heading.header.stamp = current_time
-                current_heading.header.frame_id = frame_id
-                q = quaternion_from_euler(0, 0, math.radians(data['azimuth']))
-                current_heading.quaternion.x = q[0]
-                current_heading.quaternion.y = q[1]
-                current_heading.quaternion.z = q[2]
-                current_heading.quaternion.w = q[3]
-                self.heading_pub.publish(current_heading)
-                rospy.logdebug("Published GSV parsed message with heading information")
         else:
             return False
+
+    def publish_fix_quality(self, data, message_id, header):
+        """Publish a parsed GGA sentence as nmea_msgs/Gpgga on fix_quality.
+
+        Fields keep their NMEA meaning: gps_qual is the GGA quality (0 invalid, 1 GPS, 2 DGPS,
+        4 RTK fixed, 5 RTK float, ...), num_sats the satellites used, lat/lon unsigned degrees with
+        lat_dir/lon_dir, alt above mean sea level and undulation the geoid separation. Empty fields
+        are NaN (floats), 0 (integers) or '' (strings); diff_age is rounded to whole seconds and 0
+        without differential corrections. Integer fields that are not a count (negative, inf) are
+        0 too: they would not fit the uint32 fields.
+
+        Args:
+            data (dict): GGA fields from the parser.
+            message_id (str): Talker and sentence type, e.g. 'GPGGA'.
+            header (std_msgs.msg.Header): Header of the NavSatFix published for the same sentence.
+        """
+        msg = Gpgga()
+        msg.header.stamp = header.stamp
+        msg.header.frame_id = header.frame_id
+        msg.message_id = message_id
+        msg.utc_seconds = data['utc_time'][0] % 86400 + data['utc_time'][1] * 1e-9
+        msg.lat = data['latitude']
+        msg.lon = data['longitude']
+        msg.lat_dir = data['latitude_direction']
+        msg.lon_dir = data['longitude_direction']
+        msg.gps_qual = to_uint(data['fix_type'])
+        msg.num_sats = to_uint(data['num_satellites'])
+        msg.hdop = data['hdop']
+        msg.alt = data['altitude']
+        msg.altitude_units = data['altitude_units']
+        msg.undulation = data['mean_sea_level']
+        msg.undulation_units = data['mean_sea_level_units']
+        msg.diff_age = to_uint(data['diff_age'])
+        msg.station_id = data['station_id']
+        self.fix_quality_pub.publish(msg)
+
+    def publish_time_reference(self, utc_time, sentence_type, stamp, frame_id):
+        """Publish the receiver's UTC time from a ZDA or RMC sentence on time_reference if valid.
+
+        time_ref is the GNSS UTC time the sentence reports and header.stamp the host time it was
+        received, so time_ref - header.stamp is the correction of the host clock (positive if it is
+        behind) minus the reception latency.
+        GGA is not used: it has no date (the parser takes it from the host clock).
+
+        The time is published only if all of these hold:
+            - ~use_GNSS_time is false (otherwise time_reference is not advertised);
+            - the receiver reports a fix (last GGA quality > 0 or RMC status A): before its first
+              fix a receiver may send the time of its own, unsynchronised clock;
+            - all date and time fields are present and form a real date-time (the parser returns
+              NaN otherwise) within [MIN_GNSS_UTC, MAX_GNSS_UTC);
+            - for RMC, no valid ZDA was received in the last ZDA_TIMEOUT_S: ZDA, whose year has
+              four digits, is preferred and RMC is the fallback. Until the first valid ZDA, RMC
+              is used, so the first epoch may be published twice (same time_ref).
+
+        Args:
+            utc_time (tuple): (unix seconds, nanoseconds) from the parser, NaN if not valid.
+            sentence_type (str): 'ZDA' or 'RMC'.
+            stamp (rospy.Time): Time the sentence was received.
+            frame_id (str): TF frame ID of the GPS receiver.
+        """
+        if self.use_GNSS_time or not self.valid_fix:
+            return
+        if math.isnan(utc_time[0]) or not MIN_GNSS_UTC <= utc_time[0] < MAX_GNSS_UTC:
+            return
+        if sentence_type == 'ZDA':
+            self.last_zda_stamp = stamp
+        # abs(): the host clock may be stepped meanwhile (by chrony, from this very time)
+        elif self.last_zda_stamp is not None and abs((stamp - self.last_zda_stamp).to_sec()) < ZDA_TIMEOUT_S:
+            return
+
+        time_ref = TimeReference()
+        time_ref.header.stamp = stamp
+        time_ref.header.frame_id = frame_id
+        time_ref.time_ref = rospy.Time(utc_time[0], utc_time[1])
+        time_ref.source = self.time_ref_source if self.time_ref_source else frame_id
+        self.time_ref_pub.publish(time_ref)
 
     @staticmethod
     def get_frame_id():

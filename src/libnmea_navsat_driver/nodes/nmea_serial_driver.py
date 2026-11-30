@@ -35,6 +35,7 @@
 import serial
 import sys
 
+from nmea_msgs.msg import Sentence
 import rospy
 
 from libnmea_navsat_driver.driver import RosNMEADriver
@@ -50,12 +51,26 @@ def main():
             Path of the serial device to open.
         - ~baud (int)
             Baud rate to configure the serial device.
+        - ~publish_nmea_sentence (bool)
+            Publish every line read from the device on nmea_sentence, e.g. to log the raw NMEA.
+            (default True)
+
+    :ROS Publishers:
+        - nmea_sentence (nmea_msgs.msg.Sentence)
+            Each non-empty line read from the device, without surrounding whitespace, also those the
+            driver rejects (bad checksum, unknown type); lines that are not ASCII are only logged.
+            The header's stamp is the rostime when the line was read, the same stamp the driver
+            gives the messages it publishes from that line.
     """
     rospy.init_node('nmea_serial_driver')
 
     serial_port = rospy.get_param('~port', '/dev/ttyUSB0')
     serial_baud = rospy.get_param('~baud', 4800)
     frame_id = RosNMEADriver.get_frame_id()
+    sentence_pub = None
+    if rospy.get_param('~publish_nmea_sentence', True):
+        # A queue for the burst of sentences the receiver sends each epoch
+        sentence_pub = rospy.Publisher('nmea_sentence', Sentence, queue_size=10)
 
     try:
         GPS = serial.Serial(port=serial_port, baudrate=serial_baud, timeout=2)
@@ -64,9 +79,16 @@ def main():
             driver = RosNMEADriver()
             while not rospy.is_shutdown():
                 data = GPS.readline().strip()
+                stamp = rospy.get_rostime()
                 try:
                     nmea_str = data.decode('ascii')
-                    driver.add_sentence(nmea_str, frame_id)
+                    if sentence_pub and nmea_str:
+                        sentence = Sentence()
+                        sentence.header.stamp = stamp
+                        sentence.header.frame_id = frame_id
+                        sentence.sentence = nmea_str
+                        sentence_pub.publish(sentence)
+                    driver.add_sentence(nmea_str, frame_id, timestamp=stamp)
                 except UnicodeError as e:
                     rospy.logwarn("Skipped reading a line from the serial device because it could not be "
                                   "decoded as an ASCII string. The bytes were {0}".format(data))

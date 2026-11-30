@@ -8,6 +8,7 @@
   <arg name="use_GNSS_time" default="False" />
   <arg name="time_ref_source" default="gps" />
   <arg name="useRMC" default="False" />
+  <arg name="publish_nmea_sentence" default="True" />
 
   <node name="nmea_serial_driver_node" pkg="nmea_navsat_driver" type="nmea_serial_driver" output="screen">
     <param name="port" value="$(arg port)"/>
@@ -16,10 +17,13 @@
     <param name="use_GNSS_time" value="$(arg use_GNSS_time)" />
     <param name="time_ref_source" value="$(arg time_ref_source)" />
     <param name="useRMC" value="$(arg useRMC)" />
+    <param name="publish_nmea_sentence" value="$(arg publish_nmea_sentence)" />
     
 		<remap from = "fix" to = "gnss/fix"/>
 		<remap from = "heading" to = "gnss/heading"/>
 		<remap from = "vel" to = "gnss/vel"/>
+		<remap from = "fix_quality" to = "gnss/fix_quality"/>
+		<remap from = "nmea_sentence" to = "gnss/nmea_sentence"/>
   </node>
 
 </launch>

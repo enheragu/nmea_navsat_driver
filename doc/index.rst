@@ -10,6 +10,7 @@ Welcome to nmea_navsat_driver's documentation!
    :maxdepth: 2
    :caption: Contents:
 
+   gnss_time
 
 
 Indices and tables

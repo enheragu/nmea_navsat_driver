@@ -1,16 +1,39 @@
 nmea_navsat_driver testing
 ==========================
 
-This folder contains a tester for the nmea_navsat_driver_package as well as configurations and GNSS device logs for playback.
+Unit tests (``test/unit``)
+--------------------------
 
-Configurations
---------------
+Plain ``unittest`` tests of the parser, the ROS driver (``RosNMEADriver`` with
+faked parameters and publishers) and the serial node. They need no ROS master,
+no rostest and no serial port; ``nmea_test_utils.py`` puts this checkout's
+``src/`` first on ``sys.path``, so they test the working copy.
 
-* `config_launch.yaml` defines with launch files should be called, which interface they refer to and which messages are in scope. For `serial` a virtual serial port is created and for `tcp` a TCP-server is created.
-* `config_logs.yaml` defines which pre-recorded logs shall be tested in which mode at which speed. And even more important which messages are to be expected from the driver in which quantity and which fields have to stay in which boundaries. These settings determine whether the test will result in pass or fail. Also defines which parameters shall be passed to the launch files.
-* `config_tester.yaml` general settings of the tester.
+* In a catkin workspace (registered with ``catkin_add_nosetests``)::
 
-Running the test
-----------------
+    catkin_make run_tests && catkin_test_results build/test_results
 
-The tester can be automatically executed via Github Actions, running the nosetests defined in the CMakeLists.txt eventually calling the rostest. The workflow configuration is therefore located at `.github/workflows/ci.yaml`.
+* In a network-isolated ROS Noetic container, without a workspace::
+
+    docker build -t nmea-navsat-driver-test test/unit   # once, needs network
+    test/unit/run_docker.sh [unittest targets, e.g. test_parser.TestZda]
+
+* On a machine with ROS Noetic, nmea_msgs and pyserial::
+
+    cd test/unit && python3 -m unittest -v
+
+Upstream tester (not built)
+---------------------------
+
+``test_driver.py`` plays pre-recorded GNSS logs (``logs/``) through a virtual
+serial port or TCP server into the launch files and checks the messages the
+driver publishes. It needs ``catkin_virtualenv`` (for PyVirtualSerialPorts,
+``requirements.txt``), so this fork's ``CMakeLists.txt`` does not register it.
+
+* ``config_launch.yaml`` defines which launch files are called, which
+  interface they use and which messages are in scope.
+* ``config_log.yaml`` defines which logs are played in which mode and at which
+  speed, which messages are expected in which quantity and the bounds of their
+  fields: these decide whether the test passes. It also defines the
+  parameters passed to the launch files.
+* ``config_tester.yaml`` holds the general settings of the tester.

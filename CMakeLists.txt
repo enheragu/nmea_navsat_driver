@@ -1,15 +1,7 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(nmea_navsat_driver)
 
-if (NOT CATKIN_ENABLE_TESTING)
-  find_package(catkin REQUIRED COMPONENTS
-  )
-endif()
-if (CATKIN_ENABLE_TESTING)
-  find_package(catkin REQUIRED COMPONENTS
-    catkin_virtualenv
-  )
-endif()
+find_package(catkin REQUIRED)
 
 catkin_python_setup()
 catkin_package()
@@ -33,22 +25,8 @@ install(FILES
    DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )
 
-# if (CATKIN_ENABLE_TESTING)
-#   catkin_generate_virtualenv(
-#     PYTHON_INTERPRETER python3
-#   )
-
-#   catkin_add_nosetests(
-#     test/test_driver.py
-#     DEPENDENCIES ${${PROJECT_NAME}_EXPORTED_TARGETS} ${PROJECT_NAME}_generate_virtualenv
-#   )
-
-#   catkin_install_python(
-#     PROGRAMS
-#       test/test_driver.py
-#     DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
-
-#   find_package(roslint REQUIRED)
-#   roslint_python()
-#   roslint_add_test()
-# endif()
+if (CATKIN_ENABLE_TESTING)
+  # Plain-unittest suite of the Husky fork (test/README.rst). The upstream
+  # rostest harness (test/test_driver.py) needs catkin_virtualenv and is not built.
+  catkin_add_nosetests(test/unit)
+endif()
