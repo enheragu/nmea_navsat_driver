@@ -11,6 +11,7 @@ install(PROGRAMS
    scripts/nmea_socket_driver
    scripts/nmea_topic_driver
    scripts/nmea_topic_serial_reader
+   scripts/ntrip_client
    DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 

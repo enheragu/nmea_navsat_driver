@@ -37,8 +37,32 @@ import sys
 
 from nmea_msgs.msg import Sentence
 import rospy
+from std_msgs.msg import UInt8MultiArray
 
 from libnmea_navsat_driver.driver import RosNMEADriver
+
+
+def rtcm_writer(port):
+    """Return the callback that writes corrections to a serial port; a failed write never stops the NMEA."""
+    def write(msg):
+        try:
+            port.write(bytes(msg.data))
+        except serial.SerialException as e:
+            rospy.logwarn_throttle(60, "RTK corrections not written to the receiver: {0}".format(e))
+    return write
+
+
+def subscribe_rtcm(nmea_port, nmea_baud):
+    """Write the corrections of the rtcm topic to ~rtcm_port, or to the NMEA port if it is not set."""
+    port = nmea_port
+    name = rospy.get_param('~rtcm_port', '')
+    if name:
+        try:
+            port = serial.Serial(port=name, baudrate=rospy.get_param('~rtcm_baud', nmea_baud), write_timeout=1)
+        except serial.SerialException as e:
+            rospy.logerr("No RTK corrections, the NMEA goes on: {0}".format(e))
+            return
+    rospy.Subscriber('rtcm', UInt8MultiArray, rtcm_writer(port), queue_size=10)
 
 
 def main():
@@ -54,6 +78,13 @@ def main():
         - ~publish_nmea_sentence (bool)
             Publish every line read from the device on nmea_sentence, e.g. to log the raw NMEA.
             (default True)
+        - ~rtcm_port (str), ~rtcm_baud (int)
+            Serial device for the corrections, if the receiver takes them on another port than the one it
+            sends the NMEA on. (default: the same device, ~baud)
+
+    :ROS Subscribers:
+        - rtcm (std_msgs.msg.UInt8MultiArray)
+            RTK corrections (RTCM frames, e.g. from ntrip_client), written to the receiver as they come.
 
     :ROS Publishers:
         - nmea_sentence (nmea_msgs.msg.Sentence)
@@ -73,7 +104,8 @@ def main():
         sentence_pub = rospy.Publisher('nmea_sentence', Sentence, queue_size=10)
 
     try:
-        GPS = serial.Serial(port=serial_port, baudrate=serial_baud, timeout=2)
+        GPS = serial.Serial(port=serial_port, baudrate=serial_baud, timeout=2, write_timeout=1)
+        subscribe_rtcm(GPS, serial_baud)
 
         try:
             driver = RosNMEADriver()

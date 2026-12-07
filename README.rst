@@ -56,5 +56,9 @@ of this fork are in ``doc/gnss_time.rst``. Logging the raw NMEA and
 ``time_reference`` with the dataset (for offline correction) is done by the
 acquisition code, not here.
 
+RTK corrections: ``ntrip_client`` gets them from the IGN and
+``nmea_serial_driver`` writes them to the receiver (``gnss/rtcm``). It waits
+until the robot has credentials, a fix and internet: ``doc/rtk.rst``.
+
 Tests (plain unittest, no ROS master): ``test/unit``, run with
 ``catkin_make run_tests`` or ``test/unit/run_docker.sh`` (``test/README.rst``).

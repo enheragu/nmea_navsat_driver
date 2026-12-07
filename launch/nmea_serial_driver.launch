@@ -9,6 +9,12 @@
   <arg name="time_ref_source" default="gps" />
   <arg name="useRMC" default="False" />
   <arg name="publish_nmea_sentence" default="True" />
+  <!-- RTK corrections (doc/rtk.rst): ntrip_client waits quietly until it has credentials, a fix and a network -->
+  <arg name="ntrip" default="True" />
+  <arg name="ntrip_mountpoint" default="VRS3M" />
+  <!-- Whole path: sensors.service runs as root, whose ~ is not the user's -->
+  <arg name="ntrip_credentials" default="/home/administrator/.config/husky/ntrip.yaml" />
+  <arg name="rtcm_port" default="" doc="serial device for the corrections; empty: the same as the NMEA" />
 
   <node name="nmea_serial_driver_node" pkg="nmea_navsat_driver" type="nmea_serial_driver" output="screen">
     <param name="port" value="$(arg port)"/>
@@ -18,12 +24,22 @@
     <param name="time_ref_source" value="$(arg time_ref_source)" />
     <param name="useRMC" value="$(arg useRMC)" />
     <param name="publish_nmea_sentence" value="$(arg publish_nmea_sentence)" />
+    <param name="rtcm_port" value="$(arg rtcm_port)" />
     
 		<remap from = "fix" to = "gnss/fix"/>
 		<remap from = "heading" to = "gnss/heading"/>
 		<remap from = "vel" to = "gnss/vel"/>
 		<remap from = "fix_quality" to = "gnss/fix_quality"/>
 		<remap from = "nmea_sentence" to = "gnss/nmea_sentence"/>
+		<remap from = "rtcm" to = "gnss/rtcm"/>
+  </node>
+
+  <node if="$(arg ntrip)" name="ntrip_client" pkg="nmea_navsat_driver" type="ntrip_client" output="screen" respawn="true" respawn_delay="30">
+    <param name="mountpoint" value="$(arg ntrip_mountpoint)" />
+    <param name="credentials_file" value="$(arg ntrip_credentials)" />
+		<remap from = "nmea_sentence" to = "gnss/nmea_sentence"/>
+		<remap from = "rtcm" to = "gnss/rtcm"/>
+		<remap from = "ntrip_status" to = "gnss/ntrip_status"/>
   </node>
 
 </launch>

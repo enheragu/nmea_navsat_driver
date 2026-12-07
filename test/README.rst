@@ -5,7 +5,8 @@ Unit tests (``test/unit``)
 --------------------------
 
 Plain ``unittest`` tests of the parser, the ROS driver (``RosNMEADriver`` with
-faked parameters and publishers) and the serial node. They need no ROS master,
+faked parameters and publishers), the serial node and the NTRIP client (against
+a caster on localhost). They need no ROS master,
 no rostest and no serial port; ``nmea_test_utils.py`` puts this checkout's
 ``src/`` first on ``sys.path``, so they test the working copy.
 

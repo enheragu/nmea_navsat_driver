@@ -6,6 +6,9 @@ Note: the version is defined in the `<version>` tag of [package.xml](package.xml
 
 Versioning note: semantic versioning, continuing the upstream ROS 1 numbering (which ended at 0.6.1). Minor releases mark visible feature jumps; patch releases cover bugfixes and maintenance updates, including docs/help polish that does not change behavior. Renamed topics or parameters count as breaking changes. Versions prior to 1.0.0 were reconstructed from the git history, each pinned to the last commit of its version.
 
+## Unreleased
+- Feature: RTK corrections. A new node gets them from the free service of the IGN whenever there is internet, and the serial driver writes them to the receiver. It needs a user and password on the robot and does nothing without them.
+
 ## [1.0.0](https://github.com/enheragu/nmea_navsat_driver/tree/v1.0.0) - 2026-11-30
 - Feature: GNSS time. The time reference carries the receiver's UTC date and time from ZDA (or RMC), only with a fix and a real date, so it measures the error of the host clock; it used to carry the host's own time.
 - Feature: fix quality. Every GGA is also published as a GGA message (satellites, HDOP, correction age), also without fix.
