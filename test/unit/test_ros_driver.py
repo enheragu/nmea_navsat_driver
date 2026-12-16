@@ -180,6 +180,11 @@ class TestFixQuality(DriverTestCase):
         self.assertTrue(math.isnan(msg.hdop) and math.isnan(msg.lat) and math.isnan(msg.utc_seconds))
         msg.serialize(io.BytesIO())  # NaN and empty fields are valid message contents
 
+    def test_satellite_corrections_are_not_centimetres(self):
+        self.feed(nmea('GPGGA,101530.00,3816.2340,N,00041.5630,W,2,14,1.0,95.4,M,51.2,M,,'), HOST_T0)
+        [fix] = self.pubs['fix'].published
+        self.assertAlmostEqual(math.sqrt(fix.position_covariance[0]), 2.0)
+
     def test_counts_that_are_not_counts(self):
         """Garbage from the receiver must not make the message unserializable (uint32 fields)."""
         self.feed(nmea('GPGGA,101530.00,3816.2340,N,00041.5630,W,1,-1,0.9,95.4,M,51.2,M,inf,'), HOST_T0)

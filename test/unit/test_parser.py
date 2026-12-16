@@ -147,6 +147,12 @@ class TestShortSentences(unittest.TestCase):
         gsv = parse_nmea_sentence('$GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00*74')
         self.assertEqual(gsv['GSV']['num_satellites'], 11)
 
+    def test_vtg_course_in_radians(self):
+        """As the course of RMC: the driver takes its sine and cosine."""
+        vtg = parse_nmea_sentence(nmea('GPVTG,90.0,T,,M,1.94,N,3.6,K'))['VTG']
+        self.assertAlmostEqual(vtg['true_course'], 1.5708, places=4)
+        self.assertAlmostEqual(vtg['speed'], 1.0, places=2)
+
     def test_truncated(self):
         self.assertFalse(parse_nmea_sentence(nmea('GPRMC,101530.00,A,3816.2340,N')))
         self.assertFalse(parse_nmea_sentence(nmea('GPZDA,101530.00,27')))

@@ -8,6 +8,8 @@ Versioning note: semantic versioning, continuing the upstream ROS 1 numbering (w
 
 ## Unreleased
 - Feature: RTK corrections. A new node gets them from the free service of the IGN whenever there is internet, and the serial driver writes them to the receiver. It needs a user and password on the robot and does nothing without them.
+- Bugfix: a fix with satellite corrections (SBAS, quality 2) declared an error of 10 cm; its default is now 2 m.
+- Bugfix: the velocity from VTG sentences pointed in a wrong direction (degrees used as radians).
 
 ## [1.0.0](https://github.com/enheragu/nmea_navsat_driver/tree/v1.0.0) - 2026-11-30
 - Feature: GNSS time. The time reference carries the receiver's UTC date and time from ZDA (or RMC), only with a fix and a real date, so it measures the error of the host clock; it used to carry the host's own time.
