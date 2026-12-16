@@ -22,8 +22,8 @@ with ``python/ts100_enable_time_logs.py`` of
 `test_utils <https://github.com/enheragu/test_utils>`_ (usage in its
 ``python/README.md``; the configuration is saved in the receiver).
 
-All ``header.stamp`` values are the host time the line was read (the dataset
-aligns everything on host/PTP time).
+All ``header.stamp`` values are the host time at which the first byte of the
+burst of that second was read (the dataset aligns everything on host/PTP time).
 
 Topics as remapped by the launch file:
 
@@ -34,7 +34,8 @@ Topics as remapped by the launch file:
   ``gps_qual``, ``num_sats``, ``hdop``, ``diff_age`` (whole seconds, 0 without
   corrections), which ``NavSatFix`` lacks.
 * ``gnss/nmea_sentence`` (``nmea_msgs/Sentence``): every non-empty ASCII line
-  read (whitespace stripped), also the ones the driver rejects, with the same
+  read (whitespace stripped), also the ones the driver rejects and the raw
+  satellite data (``#RANGECMPA``, ``#BESTPOSA``; ``doc/rtk.rst``), with the same
   stamp the driver gives the messages made from it. Opt out with ``~publish_nmea_sentence: false``
   (launch arg of the same name).
 * ``time_reference`` (``sensor_msgs/TimeReference``, not remapped):
@@ -47,7 +48,7 @@ Topics as remapped by the launch file:
 Time flow::
 
   TS100 --serial--> nmea_serial_driver --time_reference--> gnss_time_to_chrony.py --SOCK--> chronyd
-        (UTC in ZDA/RMC)      (stamp = host time read)        (husky_manager)          (refclock GNSS)
+        (UTC in ZDA/RMC)      (stamp = start of burst)        (husky_manager)          (refclock GNSS)
 
 chrony uses this time to step a wrong boot clock when no NTP is reachable
 (husky_manager ``config/chrony/gnss_refclock.conf``). What

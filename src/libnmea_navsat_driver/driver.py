@@ -255,20 +255,12 @@ class RosNMEADriver(object):
             altitude = data['altitude'] + data['mean_sea_level']
             current_fix.altitude = altitude
 
-            # use default epe std_dev unless we've received a GST sentence with
-            # epes
-            if not self.using_receiver_epe or math.isnan(self.lon_std_dev):
-                self.lon_std_dev = default_epe
-            if not self.using_receiver_epe or math.isnan(self.lat_std_dev):
-                self.lat_std_dev = default_epe
-            if not self.using_receiver_epe or math.isnan(self.alt_std_dev):
-                self.alt_std_dev = default_epe * 2
-
-            hdop = data['hdop']
-            current_fix.position_covariance[0] = (hdop * self.lon_std_dev) ** 2
-            current_fix.position_covariance[4] = (hdop * self.lat_std_dev) ** 2
-            current_fix.position_covariance[8] = (
-                2 * hdop * self.alt_std_dev) ** 2  # FIXME
+            # The receiver's own errors if it sends GST; otherwise the default of the fix type times HDOP
+            errors = [self.lon_std_dev, self.lat_std_dev, self.alt_std_dev]
+            if not self.using_receiver_epe or any(math.isnan(e) for e in errors):
+                errors = [data['hdop'] * default_epe * factor for factor in (1, 1, 4)]
+            for axis, error in enumerate(errors):
+                current_fix.position_covariance[4 * axis] = error ** 2
 
             self.fix_pub.publish(current_fix)
             self.publish_fix_quality(data, nmea_string.strip()[1:6], current_fix.header)

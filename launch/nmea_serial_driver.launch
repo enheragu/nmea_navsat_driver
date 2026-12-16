@@ -25,6 +25,10 @@
     <param name="useRMC" value="$(arg useRMC)" />
     <param name="publish_nmea_sentence" value="$(arg publish_nmea_sentence)" />
     <param name="rtcm_port" value="$(arg rtcm_port)" />
+    <!-- TS100, forgotten when it is switched off: serial port straight to the GNSS module, which then takes the corrections
+         (otherwise only the radio's count), and once per second raw satellite data, position of the module and real errors -->
+    <rosparam param="startup_commands">["$CFG GNSS", "LOG RANGECMPA ONTIME 1", "LOG BESTPOSA ONTIME 1", "LOG GPGST ONTIME 1"]</rosparam>
+    <param name="burst_gap" value="0.25" />
     
 		<remap from = "fix" to = "gnss/fix"/>
 		<remap from = "heading" to = "gnss/heading"/>

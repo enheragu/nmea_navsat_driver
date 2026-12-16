@@ -9,9 +9,33 @@ With corrections the receiver gives centimetres instead of metres::
 ``launch/nmea_serial_driver.launch`` starts both nodes (``ntrip:=false``
 leaves the client out).
 
-**Not tried on the robot yet**: whether the TS100 takes the corrections on the
-port that sends the NMEA. Its data sheet lists a second RS-232 port for them;
-if that one is needed, set ``rtcm_port``.
+The TS100 listens to one data link only, and ours comes set to its built-in
+radio: what arrives on the serial port is ignored. ``$CFG GNSS`` connects the
+serial port straight to the GNSS module (Unicore UM4B0), which does take the
+corrections and goes on sending the NMEA. The launch file sends it at each
+start (``startup_commands``), because the receiver forgets it when it is
+switched off; ``$CFG QUIT`` undoes it.
+
+To check it without satellites, stop the driver, send corrections for some
+seconds and ask ``LOG REFSTATIONA ONCE``: the module answers with the
+coordinates of the reference station, or zeros if nothing arrives.
+
+Raw satellite data
+------------------
+
+The launch file also asks the module, once per second, for:
+
+* ``RANGECMPA``: what it measures from each satellite. With it and the IGN's
+  public files the RTK positions can be computed afterwards, also for an
+  outing without internet;
+* ``BESTPOSA``: its position with its own errors and kind of solution;
+* ``GPGST``: its errors, which then replace in ``gnss/fix`` the ones assumed
+  for each kind of fix.
+
+The first two are not NMEA: they go only to ``gnss/nmea_sentence``, as they
+come (lines starting with ``#``). They leave the receiver before the NMEA
+(about 0.2 s of serial port with 16 satellites), so every line is dated by the
+start of its burst (``burst_gap``, see ``gnss_time.rst``).
 
 Service and account
 -------------------

@@ -185,6 +185,18 @@ class TestFixQuality(DriverTestCase):
         [fix] = self.pubs['fix'].published
         self.assertAlmostEqual(math.sqrt(fix.position_covariance[0]), 2.0)
 
+    def test_errors_given_by_the_receiver(self):
+        gga = nmea('GPGGA,101530.00,3816.2340,N,00041.5630,W,4,14,0.6,95.4,M,51.2,M,1.0,0012')
+        self.feed(gga, HOST_T0)
+        self.feed(nmea('GPGST,101530.00,1.2,0.02,0.01,30.0,0.012,0.015,0.031'), HOST_T0)
+        self.feed(gga, HOST_T0)
+        self.feed(nmea('GPGST,,,,,,,,'), HOST_T0)
+        self.feed(gga, HOST_T0)
+        errors = [[math.sqrt(fix.position_covariance[i]) for i in (0, 4, 8)] for fix in self.pubs['fix'].published]
+        default = [0.6 * 0.02, 0.6 * 0.02, 4 * 0.6 * 0.02]
+        for got, expected in zip(errors, [default, [0.015, 0.012, 0.031], default]):  # east, north, up
+            self.assertEqual([round(e, 4) for e in got], [round(e, 4) for e in expected])
+
     def test_counts_that_are_not_counts(self):
         """Garbage from the receiver must not make the message unserializable (uint32 fields)."""
         self.feed(nmea('GPGGA,101530.00,3816.2340,N,00041.5630,W,1,-1,0.9,95.4,M,51.2,M,inf,'), HOST_T0)

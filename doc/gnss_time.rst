@@ -50,13 +50,20 @@ time is never NaN.
 What ``time_ref - header.stamp`` means
 --------------------------------------
 
-``header.stamp`` is the host time at which the serial node read the line,
-taken once per line: the raw sentence on ``nmea_sentence`` and every message
-made from it (NavSatFix, Gpgga, TimeReference) carry the same stamp, so they
-can be matched offline. ``time_ref`` is the UTC time the sentence reports.
-The difference is therefore the correction of the host clock (positive when
-the host is behind) minus the reception latency: the sentence arrives some
-tens of ms after the epoch it reports.
+``header.stamp`` is the host time at which the serial node read the first byte
+of the burst: the receiver sends all the lines of an epoch together, once per
+second, and the launch file sets ``~burst_gap`` so that all of them get the
+same stamp. The raw sentences on ``nmea_sentence`` and every message made from
+them (NavSatFix, Gpgga, TimeReference) carry it, so they can be matched
+offline. ``time_ref`` is the UTC time the sentence reports. The difference is
+therefore the correction of the host clock (positive when the host is behind)
+minus the reception latency.
+
+Dating each line by itself (``~burst_gap`` 0, as before) made the fix late: on
+2026-12-16 the GGA came 47 ms after the first line of its burst, and against
+the LiDAR odometry the RTK positions were 65 ms late in all. The 18 ms left
+are the latency of the burst itself, which chrony does not know either
+(``offset``, below).
 
 ``nmea_sentence`` is published by the serial node, not by ``RosNMEADriver``,
 because ``nmea_topic_driver`` feeds the driver from ``nmea_sentence`` itself.

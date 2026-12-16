@@ -7,7 +7,9 @@ Note: the version is defined in the `<version>` tag of [package.xml](package.xml
 Versioning note: semantic versioning, continuing the upstream ROS 1 numbering (which ended at 0.6.1). Minor releases mark visible feature jumps; patch releases cover bugfixes and maintenance updates, including docs/help polish that does not change behavior. Renamed topics or parameters count as breaking changes. Versions prior to 1.0.0 were reconstructed from the git history, each pinned to the last commit of its version.
 
 ## Unreleased
-- Feature: RTK corrections. A new node gets them from the free service of the IGN whenever there is internet, and the serial driver writes them to the receiver. It needs a user and password on the robot and does nothing without them.
+- Feature: RTK corrections. A new node gets them from the free service of the IGN whenever there is internet, and the serial driver writes them to the receiver. It needs a user and password on the robot and does nothing without them. At start the driver connects the TS100's serial port to its GNSS module; by default the receiver only listens to its radio.
+- Feature: raw satellite data and the receiver's own errors, once per second. With the raw data the RTK positions can be computed afterwards, also without internet during the outing.
+- Bugfix: positions were dated 47 ms late: every sentence of a burst now carries the time of its first byte.
 - Bugfix: a fix with satellite corrections (SBAS, quality 2) declared an error of 10 cm; its default is now 2 m.
 - Bugfix: the velocity from VTG sentences pointed in a wrong direction (degrees used as radians).
 
